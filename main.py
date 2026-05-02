@@ -1,5 +1,8 @@
 import os
 import logging
+import sys
+
+import pandas as pd
 
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
@@ -7,6 +10,7 @@ from sqlalchemy import create_engine
 from scripts.extract import extract_all_data
 from scripts.transform import transform_to_dw
 from scripts.load import load_all
+from utils.helpers import is_hr_dataset
 
 logging.basicConfig(
     level=logging.INFO,
@@ -26,6 +30,25 @@ def main():
     logger.info("=" * 60)
     logger.info("HR Smart ETL – pipeline start")
     logger.info("=" * 60)
+
+    # ── HR domain validation ────────────────────────────────────────────────  
+    employee_source_path = os.getenv(
+      "HR_VALIDATION_SOURCE",
+os.path.join("data", "Employee.csv"),
+)
+    print(f"DEBUG: employee_source_path = {employee_source_path}")
+    if not os.path.isfile(employee_source_path):
+        print("❌ Ce n'est pas un data set RH — Model non applicable")
+        sys.exit(1)
+
+    source_df = pd.read_csv(employee_source_path)
+    if not is_hr_dataset(source_df.columns.tolist()):
+        print("❌ Ce n'est pas un data set RH — Model non applicable")
+        logger.info("Non HR dataset detected - stopping pipeline")
+        sys.exit(1)
+
+    print("✅ Dataset RH détecté — lancement ETL")
+    logger.info("HR dataset detected - continuing ETL")
 
     # ── 1. Extract ────────────────────────────────────────────────────────────
     raw_data = extract_all_data(data_dir="data")

@@ -1,6 +1,7 @@
 import os
 import re
 import logging
+import unicodedata
 
 import pandas as pd
 import numpy as np
@@ -61,6 +62,97 @@ def normalize_column_names(df: pd.DataFrame) -> pd.DataFrame:
         c = re.sub(r"_+", "_", c).strip("_")
         new_cols[col] = c
     return df.rename(columns=new_cols)
+
+
+def _normalize_text_for_hr_detection(value: str) -> str:
+    """Normalize a text fragment for HR keyword matching across languages."""
+    text = unicodedata.normalize("NFKD", str(value)).lower()
+    text = "".join(char for char in text if not unicodedata.combining(char))
+    text = re.sub(r"[\s\W_]+", "", text, flags=re.UNICODE)
+    return text
+
+
+HR_KEYWORDS = {
+    # English
+    "employee", "emp", "staff", "worker", "personnel", "name", "firstname", "lastname",
+    "age", "gender", "sex", "salary", "wage", "income", "compensation",
+    "department", "dept", "division", "unit",
+    "job", "role", "position", "title",
+    "hiredate", "joindate", "startdate",
+    "termination", "attrition", "exit",
+    "performance", "rating", "score", "evaluation",
+    "satisfaction", "engagement", "feedback",
+    "experience", "years", "tenure",
+    "education", "degree", "qualification",
+    "bonus", "payroll", "attendance", "absence", "leave",
+    # French
+    "employe", "salarie", "personnel", "nom", "prenom",
+    "age", "sexe", "salaire", "remuneration",
+    "departement", "service",
+    "poste", "fonction",
+    "dateembauche", "daterecrutement",
+    "depart", "attrition",
+    "performance", "evaluation", "note",
+    "satisfaction", "engagement",
+    "experience", "anciennete",
+    "education", "diplome",
+    "presence", "absence", "conge",
+    # Arabic
+    "موظف", "موظفين", "اسم", "عمر", "جنس",
+    "راتب", "اجر",
+    "قسم", "ادارة",
+    "وظيفة", "منصب",
+    "تاريخالتوظيف", "تاريخالانضمام",
+    "مغادرة", "استقالة",
+    "تقييم", "اداء",
+    "رضا",
+    "خبرة",
+    "تعليم",
+    "حضور", "غياب",
+    # Abbreviations
+    "empid", "empname", "deptid", "sal", "perfscore", "expyrs",
+}
+
+
+def is_hr_dataset(columns: list) -> bool:
+    """
+    Heuristically detect whether a dataset belongs to the HR domain.
+
+    The decision is based on the share of columns whose names match a rich set
+    of HR keywords across English, French, Arabic, and common abbreviations.
+    """
+    if not columns:
+        logger.info("HR dataset detection: empty column list -> non-HR")
+        return False
+
+    total_columns = len(columns)
+    detected_columns = 0
+    matched_details = []
+
+    for column in columns:
+        normalized = _normalize_text_for_hr_detection(column)
+        if not normalized:
+            continue
+
+        is_match = any(
+            keyword in normalized or normalized in keyword
+            for keyword in HR_KEYWORDS
+        )
+        if is_match:
+            detected_columns += 1
+            matched_details.append(column)
+
+    ratio = detected_columns / total_columns
+    logger.info(
+        "HR dataset detection: %s/%s columns matched (ratio=%.2f)",
+        detected_columns,
+        total_columns,
+        ratio,
+    )
+    if matched_details:
+        logger.info("HR dataset detection matches: %s", matched_details)
+
+    return ratio >= 0.3
 
 
 # ── Validation ─────────────────────────────────────────────────────────────────
